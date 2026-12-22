@@ -316,6 +316,16 @@ function htmlReset(agenceNom, resetUrl) {
 //  HANDLER PRINCIPAL
 // ══════════════════════════════════════════════════════
 
+// Lit un fichier de la branche main. Dépôt public : lecture directe. Dépôt privé :
+// repli sur l'API GitHub avec GH_PAT (droit « Contents: read » nécessaire).
+async function lireDepot(env, chemin) {
+  const pub = await fetch(`https://raw.githubusercontent.com/liquid69006/DPE-PROSPECTOR/main/${chemin}`);
+  if (pub.ok || !env.GH_PAT) return pub;
+  return fetch(`https://api.github.com/repos/liquid69006/DPE-PROSPECTOR/contents/${chemin}?ref=main`, {
+    headers: { "Authorization": `token ${env.GH_PAT}`, "Accept": "application/vnd.github.raw+json", "User-Agent": "dpe-prospector-api" },
+  });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -1443,8 +1453,7 @@ async function handleRequest(request, env) {
       const sourceAgenceIds = COMPOSITE_AGENCES[agenceId] || [agenceId];
       const allSci = [];
       for (const srcAg of sourceAgenceIds) {
-        const sciUrl  = `https://raw.githubusercontent.com/liquid69006/DPE-PROSPECTOR/main/data/${srcAg}-sci.json`;
-        const sciResp = await fetch(sciUrl);
+        const sciResp = await lireDepot(env, `data/${srcAg}-sci.json`);
         if (!sciResp.ok) return err(`Impossible de charger ${srcAg}-sci.json (HTTP ${sciResp.status})`, 502);
         const sciJson = await sciResp.json();
         if (Array.isArray(sciJson.sci)) allSci.push(...sciJson.sci);
@@ -1614,9 +1623,8 @@ async function handleRequest(request, env) {
     const libMatch = path.match(/^\/lib\/([a-z0-9._-]+\.(?:js))$/);
     if (libMatch && method === "GET") {
       const fileName = libMatch[1];
-      const githubUrl = `https://raw.githubusercontent.com/liquid69006/DPE-PROSPECTOR/main/lib/${fileName}`;
       try {
-        const resp = await fetch(githubUrl);
+        const resp = await lireDepot(env, `lib/${fileName}`);
         if (!resp.ok) return err("Lib introuvable", 404);
         const text = await resp.text();
         return new Response(text, {
@@ -1631,32 +1639,31 @@ async function handleRequest(request, env) {
       }
     }
 
-    // ── /data/:agence/:file ── proxy GitHub Raw (évite CSP sandbox) ──
-    const dataMatch = path.match(/^\/data\/([a-z0-9-]+)\/([a-z0-9._-]+\.json)$/);
+    // ── GET /data/:fichier.json ── données du site, connexion obligatoire ──
+    // Liste blanche : {agence}.json, {agence}-sci.json, {agence}-sci-exclusions.json
+    // et les fichiers ci-dessous. Composites (lopez, bagot) : requireAuth autorise
+    // déjà leurs sous-agences (mécanisme n°1 de CLAUDE.md §4.1).
+    const dataMatch = path.match(/^\/data\/([a-z0-9_-]+)\.json$/);
     if (dataMatch && method === "GET") {
-      const agenceId = dataMatch[1];
-      const fileName = dataMatch[2];
-      const cfg = AGENCES_CONFIG[agenceId];
-      if (!cfg) return err("Agence inconnue", 404);
-
-      // Construire le chemin GitHub depuis dataJsonPath de l'agence
-      const basePath = cfg.dataJsonPath.replace(/[^/]+\.json$/, "");
-      const githubUrl = `https://raw.githubusercontent.com/liquid69006/DPE-PROSPECTOR/main/${basePath}${fileName}`;
-
-      try {
-        const resp = await fetch(githubUrl);
-        if (!resp.ok) return err("Fichier introuvable", 404);
-        const text = await resp.text();
-        return new Response(text, {
-          headers: {
-            ...CORS,
-            "Content-Type": "application/json; charset=utf-8",
-            "Cache-Control": "no-cache",
-          },
-        });
-      } catch {
-        return err("Erreur proxy GitHub", 502);
-      }
+      const nom = dataMatch[1];
+      const SPECIAUX = {
+        "secteur_dauphine_lacassagne_light": "dauphine-lacassagne",
+        "secteur_montchat_light":            "dauphine-lacassagne",
+        "secteur_motte_picquet_light":       "motte-picquet",
+        "carte3d_dl":                        "dauphine-lacassagne",
+      };
+      const agenceId = SPECIAUX[nom] || nom.replace(/-sci(-exclusions)?$/, "");
+      const [payload, authErr] = await requireAuth(agenceId);
+      if (authErr) return authErr;
+      if (!SPECIAUX[nom] && !AGENCES_CONFIG[agenceId]) return err("Fichier introuvable", 404);
+      // Carte 3D : session patron de Dauphiné-Lacassagne uniquement, pour l'instant.
+      if (nom === "carte3d_dl" && (payload.agence !== "dauphine-lacassagne" || payload.role !== "patron"))
+        return err("Accès refusé", 403);
+      const resp = await lireDepot(env, `data/${nom}.json`);
+      if (!resp.ok) return err("Fichier introuvable", resp.status === 404 ? 404 : 502);
+      return new Response(resp.body, {
+        headers: { ...CORS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "private, max-age=300" },
+      });
     }
 
     return err("Route inconnue", 404);

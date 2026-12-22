@@ -1376,7 +1376,7 @@ td{padding:11px 14px;vertical-align:middle;}
 // ── Config ────────────────────────────────────────────────────
 // ⚠️  Remplacer par l'URL de votre Cloudflare Worker après déploiement
 const API_URL = 'https://dpe-prospector-api.yann-bufferne.workers.dev';
-const GITHUB_RAW = 'https://raw.githubusercontent.com/liquid69006/dpe-prospector/main';
+const GITHUB_RAW = 'https://raw.githubusercontent.com/liquid69006/dpe-prospector/main'; /* repli de transition, a retirer avant passage du depot en prive */ async function dataFetch(p) { const c = new AbortController(), t = setTimeout(() => c.abort(), 12000); try { const r = await fetch(`${API_URL}/${p}`, { headers: { 'Authorization': `Bearer ${authToken}` }, signal: c.signal }); if (r.ok) return r; console.warn('[dataFetch] repli', p, r.status); } catch (e) { console.warn('[dataFetch] repli', p, e.message || e); } finally { clearTimeout(t); } return fetch(`${GITHUB_RAW}/${p}`); }
 // [PERF] Bumper a chaque deploiement majeur pour invalider le cache
 // JSON cote navigateur (sans cache-buster, les fetch dataset utilisent
 // le cache HTTP du raw.githubusercontent.com). Bump manuel pour
@@ -1596,14 +1596,14 @@ async function loadDpeData(path, dpeAgences) {
     if (dpeAgences && dpeAgences.length > 0) {
       // Compte composite (lopez, bagot…) — fusionner les JSON des sous-agences
       for (const ag of dpeAgences) {
-        const resp = await fetch(`${GITHUB_RAW}/data/${ag}.json?t=${Date.now()}`);
+        const resp = await dataFetch(`data/${ag}.json?t=${Date.now()}`);
         if (!resp.ok) continue;
         const data = await resp.json();
         allDpeLoaded = allDpeLoaded.concat(data.dpe || []);
       }
     } else {
       // Compte simple — charger un seul JSON
-      const resp = await fetch(`${GITHUB_RAW}/${path}?t=${Date.now()}`);
+      const resp = await dataFetch(`${path}?t=${Date.now()}`);
       if (!resp.ok) throw new Error();
       const data = await resp.json();
       allDpeLoaded = data.dpe || [];
@@ -2827,8 +2827,8 @@ async function loadSecteurData() {
   if (typeof sctAttribUpdateBtnVisibility === 'function') sctAttribUpdateBtnVisibility();
   // [PERF] Lance light + SCI EN PARALLELE. Light bloque le 1er render ;
   // SCI charge en arriere-plan -> 2eme render leger des qu'index pret.
-  const lightPromise = fetch(`${GITHUB_RAW}/data/${secFile}?v=${CACHE_VERSION}`);
-  const sciPromise = fetch(`${GITHUB_RAW}/data/${secId}-sci.json?v=${CACHE_VERSION}`)
+  const lightPromise = dataFetch(`data/${secFile}?v=${CACHE_VERSION}`);
+  const sciPromise = dataFetch(`data/${secId}-sci.json?v=${CACHE_VERSION}`)
     .then(r => r.ok ? r.json() : null)
     .catch(() => null);
   secteurSciByCle = {};  // vide pour 1er render -> fallback light.sci_nom
@@ -6458,10 +6458,10 @@ let sciExclusTertiaireDernier = 0;          // fiches retirées au dernier filtr
 // n'en ont pas (motte-picquet, pernety, houlgate, villers). Cumulatif : appelé
 // une fois par sous-agence pour les composites.
 async function chargerExclusionsSci(sciPath) {
-  const url = `${GITHUB_RAW}/${sciPath.replace('-sci.json', '-sci-exclusions.json')}`
+  const url = `${sciPath.replace('-sci.json', '-sci-exclusions.json')}`
             + `?t=${Date.now()}`;
   try {
-    const resp = await fetch(url);
+    const resp = await dataFetch(url);
     if (resp.status === 404) return;              // pas de liste = rien à exclure
     if (!resp.ok) { sciExclusionsErr = true; return; }
     const data = await resp.json();
@@ -6494,7 +6494,7 @@ async function loadSciData() {
         for (const ag of agenceConfig.sci_agences) {
           const sciPath = sciPaths[ag];
           if (!sciPath) continue;
-          const resp = await fetch(`${GITHUB_RAW}/${sciPath}?t=${Date.now()}`);
+          const resp = await dataFetch(`${sciPath}?t=${Date.now()}`);
           if (!resp.ok) continue;
           const data = await resp.json();
           rawSci = rawSci.concat(data.sci || []);
@@ -6510,7 +6510,7 @@ async function loadSciData() {
         for (const ag of agenceConfig.sci_agences) {
           const sciPath = sciPaths[ag];
           if (!sciPath) continue;
-          const resp = await fetch(`${GITHUB_RAW}/${sciPath}?t=${Date.now()}`);
+          const resp = await dataFetch(`${sciPath}?t=${Date.now()}`);
           if (!resp.ok) continue;
           const data = await resp.json();
           rawSci = rawSci.concat(data.sci || []);
@@ -6520,7 +6520,7 @@ async function loadSciData() {
     } else {
       // Compte simple — chemin standard agence-sci.json
       const path = agenceConfig.dataJsonPath.replace('.json', '-sci.json');
-      const resp = await fetch(`${GITHUB_RAW}/${path}?t=${Date.now()}`);
+      const resp = await dataFetch(`${path}?t=${Date.now()}`);
       if (!resp.ok) throw new Error();
       const data = await resp.json();
       rawSci = data.sci || [];

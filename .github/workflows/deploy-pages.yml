@@ -22,6 +22,15 @@ jobs:
           sed -i "s/const APP_VERSION = '__APP_VERSION__';/const APP_VERSION = '$V';/" index.html
           test "$(grep -c "const APP_VERSION = '$V';" index.html)" = 1
 
+      # Le site public ne doit pas contenir les données ni les scripts : elles sont
+      # servies par le Worker (/data/:fichier.json) après connexion. Seuls les
+      # contours d'îlots (kml) restent, lus en direct par la carte Secteur.
+      - name: 🔒 Retirer données et code serveur du site publié
+        run: |
+          find data -mindepth 1 -maxdepth 1 ! -name kml ! -name kml_manifest.json -exec rm -rf {} +
+          rm -rf scripts .github .wrangler worker.js wrangler.toml dpe_monitor.py dpe_cache.json *.md
+          test -f index.html && test -f data/kml_manifest.json
+
       - name: 🚀 Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
         with:
